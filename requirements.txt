@@ -1,0 +1,6 @@
+mcp==2.1.1
+google-api-python-client==2.200.0
+google-auth==2.57.0
+requests
+python-dotenv
+ops-report @ https://github.com/JJGantt/ops-report/archive/refs/tags/v1.2.0.tar.gz

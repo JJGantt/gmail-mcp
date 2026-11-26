@@ -14,16 +14,40 @@ top level, inside multipart/alternative, or absent entirely with only HTML.
 """
 
 import base64
+import logging
 import os
 import pathlib
 import re
+import sys
 from email.message import EmailMessage
 
-from dotenv import load_dotenv
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
-from mcp.server.mcpserver import MCPServer
+
+def _ops_machine() -> str:
+    if os.environ.get("OPS_MACHINE"):
+        return os.environ["OPS_MACHINE"]
+    if os.environ.get("FLY_APP_NAME"):
+        return "fly"
+    return "mac" if sys.platform == "darwin" else "pi"
+
+
+# Failures go to the ops responder (health/responder): installed before anything else can fail. It
+# writes only to stderr, since stdout is this server's MCP transport. An interpreter without the package
+# (a host whose install has not been updated) still serves mail, and says so on stderr.
+try:
+    import ops_report
+    ops_report.install(machine=_ops_machine(), service="gmail-mcp")
+except ImportError:
+    sys.stderr.write("[ops] ops_report is not installed in this interpreter: gmail-mcp is not reporting\n")
+
+from dotenv import load_dotenv  # noqa: E402
+from google.auth.transport.requests import Request  # noqa: E402
+from google.oauth2.credentials import Credentials  # noqa: E402
+from googleapiclient.discovery import build  # noqa: E402
+from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import UnexpectedToolError  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+log = logging.getLogger("gmail-mcp")
 
 load_dotenv(pathlib.Path(__file__).parent / ".env")
 
@@ -33,7 +57,38 @@ SCOPES = [
     "https://www.googleapis.com/auth/contacts",
 ]
 
-mcp = MCPServer("gmail")
+class ReportingMCPServer(MCPServer):
+    """MCPServer whose every failed tool call is logged at ERROR, so it reaches the ops responder.
+
+    The SDK logs a refused call (arguments that fail validation, an unknown tool, a ToolError) only at
+    INFO, lets an MCPError through unlogged, and logs a crash without its cause in the message, so
+    every one is logged here instead (the SDK's own crash line is dropped by _DropSdkCrashLine).
+    Arguments are left out of the report: they are mail."""
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except Exception as e:
+            if isinstance(e.__cause__, ValidationError):
+                fields = sorted({".".join(map(str, err["loc"])) for err in e.__cause__.errors()})
+                log.error("tool %s rejected arguments: %s", name, fields)
+            elif isinstance(e, UnexpectedToolError) and e.__cause__ is not None:
+                c = e.__cause__
+                log.error("tool %s failed: %s: %s", name, type(c).__name__, c, exc_info=c)
+            else:
+                log.error("tool %s failed: %s: %s", name, type(e).__name__, e, exc_info=True)
+            raise
+
+
+class _DropSdkCrashLine(logging.Filter):
+    def filter(self, record):
+        return not str(record.msg).startswith("Tool %r raised an unexpected exception")
+
+
+logging.getLogger("mcp.server.mcpserver.server").addFilter(_DropSdkCrashLine())
+
+
+mcp = ReportingMCPServer("gmail")
 
 _services: dict = {}
 

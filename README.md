@@ -82,6 +82,25 @@ security assessment).
 | `create_draft` | Save without sending |
 | `modify_email` | Add/remove labels — archive is removing `INBOX` |
 
+## Failures reach the ops responder
+
+`gmail_mcp.py` installs the `ops-report` package (`JJGantt/ops-report`, the tag in
+`requirements.txt`) as `<machine>/gmail-mcp` before anything else, so logging at
+ERROR and anything uncaught reach the ops responder (health/responder). The
+machine is `OPS_MACHINE`, else `fly` when `FLY_APP_NAME` is set, else `mac` or
+`pi`. Nothing may print to stdout: it is the MCP transport.
+
+Every failed tool call is logged at ERROR by `ReportingMCPServer.call_tool`, a
+refused one included: the SDK logs arguments that fail validation, an unknown
+tool or a `ToolError` only at INFO, and a crash without its cause in the message
+(that line is filtered out so a crash is reported once). The report names the
+tool and the error, and for a validation failure only the field names, never the
+arguments: they are mail.
+
+`requirements.txt` is what the venv holds. An interpreter without `ops-report`
+still serves mail and says `not reporting` once on stderr; the Fly images that
+build their own gmail venv need `ops-report` added to it to report.
+
 ## The docstring is the interface
 
 `search_email` passes `query` straight to Gmail, so filtering happens server-side
