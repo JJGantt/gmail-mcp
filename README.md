@@ -78,8 +78,8 @@ security assessment).
 | `get_email_thread` | Every message in a conversation |
 | `list_labels` | Labels with unread and total counts |
 | `find_email_contact` | Look a person up in Google Contacts |
-| `send_email` | Send, optionally as a reply within a thread |
-| `create_draft` | Save without sending |
+| `send_email` | Send, optionally as a reply within a thread, with optional file attachments (local paths) |
+| `create_draft` | Save without sending, with optional file attachments |
 | `modify_email` | Add/remove labels — archive is removing `INBOX` |
 
 ## Failures reach the ops responder

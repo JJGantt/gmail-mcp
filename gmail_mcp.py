@@ -15,6 +15,7 @@ top level, inside multipart/alternative, or absent entirely with only HTML.
 
 import base64
 import logging
+import mimetypes
 import os
 import pathlib
 import re
@@ -268,7 +269,8 @@ def find_email_contact(name: str, limit: int = 10) -> list[dict]:
 
 
 def _build_mime(to: str, subject: str, body: str,
-                cc: str | None, thread_headers: dict | None) -> dict:
+                cc: str | None, thread_headers: dict | None,
+                attachments: list[str] | None = None) -> dict:
     mime = EmailMessage()
     mime["To"] = to
     mime["Subject"] = subject
@@ -281,12 +283,19 @@ def _build_mime(to: str, subject: str, body: str,
             mime["In-Reply-To"] = thread_headers["message-id"]
             mime["References"] = thread_headers["message-id"]
     mime.set_content(body)
+    for path in attachments or []:
+        f = pathlib.Path(path).expanduser()
+        ctype, _ = mimetypes.guess_type(f.name)
+        maintype, subtype = (ctype or "application/octet-stream").split("/", 1)
+        mime.add_attachment(f.read_bytes(), maintype=maintype, subtype=subtype,
+                            filename=f.name)
     return {"raw": base64.urlsafe_b64encode(mime.as_bytes()).decode()}
 
 
 @mcp.tool()
 def send_email(to: str, subject: str, body: str, cc: str | None = None,
-               reply_to_message_id: str | None = None) -> dict:
+               reply_to_message_id: str | None = None,
+               attachments: list[str] | None = None) -> dict:
     """Send an email from the user's account.
 
     Args:
@@ -296,6 +305,7 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
         cc: optional comma-separated CC addresses.
         reply_to_message_id: reply within that message's thread instead of
             starting a new conversation.
+        attachments: optional absolute paths of files on this machine to attach.
     """
     payload = None
     thread_id = None
@@ -306,7 +316,7 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
         thread_id = original.get("threadId")
         payload = _headers(original)
 
-    message = _build_mime(to, subject, body, cc, payload)
+    message = _build_mime(to, subject, body, cc, payload, attachments)
     if thread_id:
         message["threadId"] = thread_id
 
@@ -316,10 +326,11 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
 
 
 @mcp.tool()
-def create_draft(to: str, subject: str, body: str, cc: str | None = None) -> dict:
-    """Save a draft without sending it."""
+def create_draft(to: str, subject: str, body: str, cc: str | None = None,
+                 attachments: list[str] | None = None) -> dict:
+    """Save a draft without sending it. `attachments`: optional absolute paths of files to attach."""
     draft = _gmail().users().drafts().create(
-        userId="me", body={"message": _build_mime(to, subject, body, cc, None)}
+        userId="me", body={"message": _build_mime(to, subject, body, cc, None, attachments)}
     ).execute()
     return {"draft_id": draft["id"], "to": to, "subject": subject}
 
