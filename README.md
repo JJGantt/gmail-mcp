@@ -78,7 +78,7 @@ security assessment).
 | `get_email_thread` | Every message in a conversation |
 | `list_labels` | Labels with unread and total counts |
 | `find_email_contact` | Look a person up in Google Contacts |
-| `send_email` | Send, optionally as a reply within a thread, with optional file attachments (local paths) |
+| `send_email` | Send, optionally as a reply within a thread, with optional file attachments (local paths); inside a session it also watches the thread for a reply (below) |
 | `create_draft` | Save without sending, with optional file attachments |
 | `modify_email` | Add/remove labels — archive is removing `INBOX` |
 
@@ -130,6 +130,21 @@ produces a new conversation in most clients; `In-Reply-To` and `References` are
 what actually thread it. `send_email` fetches the original's `Message-Id` and
 sets both.
 
+## A sent mail is watched for its reply
+
+Run inside a session (`$HUB_SESSION_ID` set, which every session's MCP servers inherit), `send_email`
+upserts the Supabase `app_settings` row `mail_watch_thread:<thread id>` → the session's `s-` handle
+(looked up from `desk_sessions`, because the row id changes when a session moves or resumes).
+gmail-watcher's `mailwatch` handler then sends any later mail in that thread into the session; its
+README § Mail watch is the whole rule, expiry included. Each send renews the row. `expect_reply=False`
+skips it.
+
+The result carries `watch`: `{key, session}`, or `{key, error}` when the row could not be written. The
+mail is already sent by then, so that failure is reported to the ops responder and returned, not
+raised. Supabase credentials come from `SUPABASE_URL` + `SUPABASE_KEY` (or `SUPABASE_SERVICE_KEY`) in
+the environment, as the Fly apps have them, else from data-layer's `.env` on the machine
+(`DATA_LAYER_DIR`, `~/repos/data-layer`, `~/data-layer`).
+
 ## What still revokes the token
 
 Publishing to production removes the 7-day clock but not these, which are worth
@@ -164,7 +179,7 @@ address, or the Google error and a non-zero exit.
 
 #### Not in scope
 
-No watcher and nothing reacts to mail arriving. These are on-demand tools an
-agent calls. Reacting to new mail is a separate service, `gmail-watcher`, which
+Nothing here reacts to mail arriving; these are on-demand tools an agent calls.
+Reacting to new mail is a separate service, `gmail-watcher`, which
 registers the mailbox with Gmail's `users.watch` against a Pub/Sub topic and
 reads it by streaming pull, so it needs no public endpoint.

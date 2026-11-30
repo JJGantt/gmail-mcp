@@ -14,12 +14,16 @@ top level, inside multipart/alternative, or absent entirely with only HTML.
 """
 
 import base64
+import json
 import logging
 import mimetypes
 import os
 import pathlib
 import re
 import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
 from email.message import EmailMessage
 
 
@@ -40,7 +44,7 @@ try:
 except ImportError:
     sys.stderr.write("[ops] ops_report is not installed in this interpreter: gmail-mcp is not reporting\n")
 
-from dotenv import load_dotenv  # noqa: E402
+from dotenv import dotenv_values, load_dotenv  # noqa: E402
 from google.auth.transport.requests import Request  # noqa: E402
 from google.oauth2.credentials import Credentials  # noqa: E402
 from googleapiclient.discovery import build  # noqa: E402
@@ -292,16 +296,69 @@ def _build_mime(to: str, subject: str, body: str,
     return {"raw": base64.urlsafe_b64encode(mime.as_bytes()).decode()}
 
 
+# A reply to mail a session sent comes back to that session: gmail-watcher's mailwatch handler routes
+# mail in a thread with an `app_settings` row `mail_watch_thread:<thread id>` -> session handle.
+WATCH_PREFIX = "mail_watch_thread:"
+
+
+def _supabase() -> tuple[str, str]:
+    """Supabase URL and service key: this process's env, else data-layer's .env on this machine."""
+    url = os.environ.get("SUPABASE_URL")
+    key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY")
+    if url and key:
+        return url, key
+    for d in (os.environ.get("DATA_LAYER_DIR"), "~/repos/data-layer", "~/data-layer"):
+        env = pathlib.Path(d).expanduser() / ".env" if d else None
+        if env and env.is_file():
+            v = dotenv_values(env)
+            if v.get("SUPABASE_URL") and v.get("SUPABASE_KEY"):
+                return v["SUPABASE_URL"], v["SUPABASE_KEY"]
+    raise RuntimeError("no Supabase credentials (SUPABASE_URL/SUPABASE_KEY, or data-layer/.env)")
+
+
+def _rest(method: str, path: str, body=None, prefer: str = ""):
+    url, key = _supabase()
+    headers = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if prefer:
+        headers["Prefer"] = prefer
+    req = urllib.request.Request(url.rstrip("/") + "/rest/v1/" + path, method=method, headers=headers,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read() or b"[]")
+
+
+def _session_handle(row_id: str) -> str:
+    """The `s-` handle naming the conversation, which survives resumes and moves; the row id does not."""
+    rows = _rest("GET", f"desk_sessions?id=eq.{urllib.parse.quote(row_id)}&select=claude_session_id")
+    csid = (rows[0].get("claude_session_id") if rows else None) or ""
+    return f"s-{csid[:8]}" if csid else row_id
+
+
+def _watch_thread(thread_id: str, row_id: str) -> dict:
+    """Register (or renew) the watch on a sent thread. The mail is already sent, so a failure here is
+    reported and returned rather than raised: the session needs to know nobody is watching."""
+    key = WATCH_PREFIX + thread_id
+    try:
+        session = _session_handle(row_id)
+        _rest("POST", "app_settings?on_conflict=key",
+              {"key": key, "value": session, "updated_at": datetime.now(timezone.utc).isoformat()},
+              prefer="resolution=merge-duplicates,return=minimal")
+        return {"key": key, "session": session}
+    except Exception as e:  # noqa: BLE001
+        log.error("send_email: could not register mail watch %s for %s: %s: %s",
+                  key, row_id, type(e).__name__, e)
+        return {"key": key, "error": f"not registered, nothing will deliver the reply: {e}"}
+
+
 @mcp.tool()
 def send_email(to: str, subject: str, body: str, cc: str | None = None,
                reply_to_message_id: str | None = None,
-               attachments: list[str] | None = None) -> dict:
+               attachments: list[str] | None = None, expect_reply: bool = True) -> dict:
     """Send an email from the user's account.
 
-    When the mail expects an answer (a quote, a support case, a vendor), register the recipient's
-    domain so the reply is delivered back into your session: upsert the Supabase `app_settings`
-    row key `mail_watch:<domain>` with value `$HUB_SESSION_ID` (gmail-watcher's mailwatch handler).
-    Without it nothing watches for the reply. Delete the row when the case is closed.
+    Inside a session, a reply in this thread is delivered back into the session by itself: the send
+    registers a mail watch on its thread (the result's `watch` says so, or why it failed). When the
+    case is closed, delete that watch row (`watch.key` in Supabase `app_settings`).
 
     Args:
         to: recipient address, or comma-separated addresses.
@@ -311,6 +368,8 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
         reply_to_message_id: reply within that message's thread instead of
             starting a new conversation.
         attachments: optional absolute paths of files on this machine to attach.
+        expect_reply: False only for mail that expects no answer (a thank-you, a notice); it
+            skips the watch.
     """
     payload = None
     thread_id = None
@@ -326,8 +385,11 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
         message["threadId"] = thread_id
 
     sent = _gmail().users().messages().send(userId="me", body=message).execute()
-    return {"sent": True, "id": sent["id"], "thread_id": sent.get("threadId"),
-            "to": to, "subject": subject}
+    result = {"sent": True, "id": sent["id"], "thread_id": sent.get("threadId"),
+              "to": to, "subject": subject}
+    if expect_reply and os.environ.get("HUB_SESSION_ID") and sent.get("threadId"):
+        result["watch"] = _watch_thread(sent["threadId"], os.environ["HUB_SESSION_ID"])
+    return result
 
 
 @mcp.tool()
