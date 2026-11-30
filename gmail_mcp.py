@@ -298,6 +298,11 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
                attachments: list[str] | None = None) -> dict:
     """Send an email from the user's account.
 
+    When the mail expects an answer (a quote, a support case, a vendor), register the recipient's
+    domain so the reply is delivered back into your session: upsert the Supabase `app_settings`
+    row key `mail_watch:<domain>` with value `$HUB_SESSION_ID` (gmail-watcher's mailwatch handler).
+    Without it nothing watches for the reply. Delete the row when the case is closed.
+
     Args:
         to: recipient address, or comma-separated addresses.
         subject: subject line.
