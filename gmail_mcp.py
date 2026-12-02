@@ -156,7 +156,7 @@ def _headers(msg: dict) -> dict:
 def _summary(msg: dict) -> dict:
     h = _headers(msg)
     return {
-        "id": msg["id"],
+        "message_id": msg["id"],
         "thread_id": msg.get("threadId"),
         "from": h.get("from"),
         "to": h.get("to"),
@@ -385,7 +385,7 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
         message["threadId"] = thread_id
 
     sent = _gmail().users().messages().send(userId="me", body=message).execute()
-    result = {"sent": True, "id": sent["id"], "thread_id": sent.get("threadId"),
+    result = {"sent": True, "message_id": sent["id"], "thread_id": sent.get("threadId"),
               "to": to, "subject": subject}
     if expect_reply and os.environ.get("HUB_SESSION_ID") and sent.get("threadId"):
         result["watch"] = _watch_thread(sent["threadId"], os.environ["HUB_SESSION_ID"])
@@ -418,7 +418,7 @@ def modify_email(message_id: str, add_labels: list[str] | None = None,
         userId="me", id=message_id,
         body={"addLabelIds": add_labels or [],
               "removeLabelIds": remove_labels or []}).execute()
-    return {"id": msg["id"], "labels": msg.get("labelIds", [])}
+    return {"message_id": msg["id"], "labels": msg.get("labelIds", [])}
 
 
 if __name__ == "__main__":

@@ -82,6 +82,11 @@ security assessment).
 | `create_draft` | Save without sending, with optional file attachments |
 | `modify_email` | Add/remove labels — archive is removing `INBOX` |
 
+Every result names a message `message_id` and a thread `thread_id`, the same names
+the tools take as arguments. The tools are deferred in sessions, so a model often
+calls one having seen only an earlier result; a result key of `id` gets passed
+back as `id` and refused.
+
 ## Failures reach the ops responder
 
 `gmail_mcp.py` installs the `ops-report` package (`JJGantt/ops-report`, the tag in
