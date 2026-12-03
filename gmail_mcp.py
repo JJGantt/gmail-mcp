@@ -38,11 +38,14 @@ def _ops_machine() -> str:
 # Failures go to the ops responder (health/responder): installed before anything else can fail. It
 # writes only to stderr, since stdout is this server's MCP transport. An interpreter without the package
 # (a host whose install has not been updated) still serves mail, and says so on stderr.
-try:
-    import ops_report
-    ops_report.install(machine=_ops_machine(), service="gmail-mcp")
-except ImportError:
-    sys.stderr.write("[ops] ops_report is not installed in this interpreter: gmail-mcp is not reporting\n")
+# Only when run as the server: a script that imports this module as a library is not gmail-mcp, and
+# its own crashes must not be filed as the service's.
+if __name__ == "__main__":
+    try:
+        import ops_report
+        ops_report.install(machine=_ops_machine(), service="gmail-mcp")
+    except ImportError:
+        sys.stderr.write("[ops] ops_report is not installed in this interpreter: gmail-mcp is not reporting\n")
 
 from dotenv import dotenv_values, load_dotenv  # noqa: E402
 from google.auth.transport.requests import Request  # noqa: E402
