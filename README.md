@@ -39,6 +39,27 @@ for creating its own OAuth clients.
    terminal that isn't the browser's context. Approve, and it writes `.env`
    (mode 600, gitignored) holding the client id, secret and refresh token.
 
+## Shared server
+
+Sessions do not start their own copy. `serve_http.py` serves the same tools over streamable HTTP on
+`127.0.0.1:27194`, one long-running process per machine that every session shares, behind the bearer
+token `GMAIL_MCP_TOKEN` in `.env`. It reports as `<machine>/gmail-mcp` and beats every 60s while its
+own `/healthz` answers.
+
+- Mac: launchd `com.jaredgantt.gmail-mcp` from `launchd/` (copy it to `~/Library/LaunchAgents`, then
+  `launchctl bootstrap gui/$(id -u)` it), log `~/Library/Logs/gmail-mcp.log`.
+- Registration, user scope:
+  `claude mcp add-json -s user gmail '{"type":"http","url":"http://127.0.0.1:27194/mcp","headers":{"Authorization":"Bearer <GMAIL_MCP_TOKEN>","X-Hub-Session-Id":"${HUB_SESSION_ID:-}"}}'`.
+  Claude Code fills `${HUB_SESSION_ID}` from each session's own environment, so the one process still
+  knows which session sent a mail (§ A sent mail is watched for its reply). Without that header a send
+  registers no watch.
+- A code change reaches sessions when the job restarts (`launchctl kickstart -k`); open sessions answer
+  the restarted server's 404 by initializing again and retrying, so a restart breaks none of them.
+- The voice worker and Fly still start their own stdio copy (`gmail_mcp.py`), which reads
+  `$HUB_SESSION_ID` from its environment instead.
+
+Tests: `.venv/bin/python -m unittest discover -s tests`.
+
 ## Scopes
 
 | Scope | Why |
@@ -137,7 +158,7 @@ sets both.
 
 ## A sent mail is watched for its reply
 
-Run inside a session (`$HUB_SESSION_ID` set, which every session's MCP servers inherit), `send_email`
+Run inside a session (the `X-Hub-Session-Id` header over HTTP, `$HUB_SESSION_ID` over stdio), `send_email`
 upserts the Supabase `app_settings` row `mail_watch_thread:<thread id>` → the session's `s-` handle
 (looked up from `desk_sessions`, because the row id changes when a session moves or resumes).
 gmail-watcher's `mailwatch` handler then sends any later mail in that thread into the session; its

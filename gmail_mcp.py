@@ -51,7 +51,7 @@ from dotenv import dotenv_values, load_dotenv  # noqa: E402
 from google.auth.transport.requests import Request  # noqa: E402
 from google.oauth2.credentials import Credentials  # noqa: E402
 from googleapiclient.discovery import build  # noqa: E402
-from mcp.server.mcpserver import MCPServer  # noqa: E402
+from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import UnexpectedToolError  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
@@ -304,6 +304,24 @@ def _build_mime(to: str, subject: str, body: str,
 WATCH_PREFIX = "mail_watch_thread:"
 
 
+SESSION_HEADER = "x-hub-session-id"
+
+
+def caller_session(ctx: Context | None) -> str | None:
+    """The desk session calling, if any. Over HTTP (the shared server, one process for every session)
+    it is the `X-Hub-Session-Id` header, which each session's registration fills from its own
+    `$HUB_SESSION_ID`; over stdio the server is the session's own child and inherits the variable."""
+    headers = None
+    if ctx is not None:
+        try:
+            headers = ctx.headers
+        except Exception:  # noqa: BLE001  (no request in flight: a direct call, as in tests)
+            headers = None
+    if headers is not None:
+        return (headers.get(SESSION_HEADER) or "").strip() or None
+    return os.environ.get("HUB_SESSION_ID") or None
+
+
 def _supabase() -> tuple[str, str]:
     """Supabase URL and service key: this process's env, else data-layer's .env on this machine."""
     url = os.environ.get("SUPABASE_URL")
@@ -356,7 +374,8 @@ def _watch_thread(thread_id: str, row_id: str) -> dict:
 @mcp.tool()
 def send_email(to: str, subject: str, body: str, cc: str | None = None,
                reply_to_message_id: str | None = None,
-               attachments: list[str] | None = None, expect_reply: bool = True) -> dict:
+               attachments: list[str] | None = None, expect_reply: bool = True,
+               ctx: Context | None = None) -> dict:
     """Send an email from the user's account.
 
     Inside a session, a reply in this thread is delivered back into the session by itself: the send
@@ -390,8 +409,9 @@ def send_email(to: str, subject: str, body: str, cc: str | None = None,
     sent = _gmail().users().messages().send(userId="me", body=message).execute()
     result = {"sent": True, "message_id": sent["id"], "thread_id": sent.get("threadId"),
               "to": to, "subject": subject}
-    if expect_reply and os.environ.get("HUB_SESSION_ID") and sent.get("threadId"):
-        result["watch"] = _watch_thread(sent["threadId"], os.environ["HUB_SESSION_ID"])
+    caller = caller_session(ctx)
+    if expect_reply and caller and sent.get("threadId"):
+        result["watch"] = _watch_thread(sent["threadId"], caller)
     return result
 
 

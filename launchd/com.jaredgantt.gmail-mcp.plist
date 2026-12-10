@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.jaredgantt.gmail-mcp</string>
+  <!-- The one Gmail MCP every session on this Mac shares, over HTTP on 127.0.0.1:27194; README § Shared server. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/jaredgantt/repos/gmail-mcp/.venv/bin/python</string>
+    <string>/Users/jaredgantt/repos/gmail-mcp/serve_http.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/jaredgantt/repos/gmail-mcp</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>2</integer>
+  <key>StandardOutPath</key><string>/Users/jaredgantt/Library/Logs/gmail-mcp.log</string>
+  <key>StandardErrorPath</key><string>/Users/jaredgantt/Library/Logs/gmail-mcp.log</string>
+</dict>
+</plist>
