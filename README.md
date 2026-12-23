@@ -58,6 +58,11 @@ own `/healthz` answers.
 - The voice worker and Fly still start their own stdio copy (`gmail_mcp.py`), which reads
   `$HUB_SESSION_ID` from its environment instead.
 
+`google_http.py` is the transport for every Google call: it closes connections idle for over 30 s before a
+call, and any that failed, so the long-running server never sends mail or searches on a socket that died
+while the Mac slept or changed networks. It never retries, because a send must not go out twice.
+gmail-watcher carries the same file.
+
 Tests: `.venv/bin/python -m unittest discover -s tests`.
 
 ## Scopes

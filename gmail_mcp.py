@@ -55,6 +55,8 @@ from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import UnexpectedToolError  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
+import google_http  # noqa: E402
+
 log = logging.getLogger("gmail-mcp")
 
 load_dotenv(pathlib.Path(__file__).parent / ".env")
@@ -113,7 +115,7 @@ def _service(name: str, version: str):
             scopes=SCOPES,
         )
         creds.refresh(Request())
-        _services[name] = build(name, version, credentials=creds,
+        _services[name] = build(name, version, http=google_http.authorized(creds),
                                 cache_discovery=False)
     return _services[name]
 
