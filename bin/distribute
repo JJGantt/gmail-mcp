@@ -13,8 +13,8 @@
 FLY_APPS=(jared-voice-worker jared-desk-fly ops-responder)
 set -uo pipefail
 cd "$(dirname "$0")/.."
-stage=()
-[ "${1:-}" = "--stage" ] && stage=(--stage)
+stage=""; how=set
+[ "${1:-}" = "--stage" ] && { stage=--stage; how=staged; }
 [ -f .env ] || { echo "no .env here: run authorize.py first" >&2; exit 1; }
 if [ -z "${FLY_API_TOKEN:-}" ] && [ -f ~/.fly/config.yml ]; then
   FLY_API_TOKEN="$(awk -F': ' '/^access_token:/{print $2}' ~/.fly/config.yml)"; export FLY_API_TOKEN
@@ -23,15 +23,17 @@ fail=0
 
 bin/check >/dev/null || { echo "the grant on this machine does not work; not distributing it" >&2; exit 1; }
 
-if scp -q -p .env pi:repos/gmail-mcp/.env; then
+# Only the grant: the rest of each machine's .env (its shared server's token) is its own.
+if grep '^GOOGLE_' .env | ssh pi 'cd repos/gmail-mcp && umask 077 && cat > .env.new &&
+     { [ ! -f .env ] || grep -v "^GOOGLE_" .env; } >> .env.new; [ -s .env.new ] && mv .env.new .env'; then
   ssh pi repos/gmail-mcp/bin/check >/dev/null && echo "pi: ok" || { echo "pi: copied, but check failed" >&2; fail=1; }
 else
   echo "pi: copy failed" >&2; fail=1
 fi
 
 for app in "${FLY_APPS[@]}"; do
-  if grep '^GOOGLE_' .env | fly secrets import -a "$app" "${stage[@]}" >/dev/null 2>&1; then
-    echo "fly $app: ${stage:+staged}${stage:-set}"
+  if grep '^GOOGLE_' .env | fly secrets import -a "$app" ${stage:+"$stage"} >/dev/null 2>&1; then
+    echo "fly $app: $how"
   else
     echo "fly $app: secrets import failed" >&2; fail=1
   fi

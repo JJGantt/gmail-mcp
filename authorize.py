@@ -18,8 +18,6 @@ import pathlib
 import subprocess
 import sys
 
-from google_auth_oauthlib.flow import InstalledAppFlow
-
 # gmail.modify is every read and write operation EXCEPT permanent deletion —
 # reading, searching, labelling, archiving, drafting and sending all included.
 # It cannot bypass the trash, and it grants nothing over account settings
@@ -40,6 +38,15 @@ HERE = pathlib.Path(__file__).parent
 ENV = HERE / ".env"
 
 
+def write_env(path: pathlib.Path, values: dict[str, str]) -> None:
+    """Set these keys and keep every other line: the shared server's own token lives in the same file."""
+    kept = path.read_text().splitlines() if path.exists() else []
+    kept = [line for line in kept if line.partition("=")[0].strip() not in values]
+    path.touch(mode=0o600)
+    path.chmod(0o600)
+    path.write_text("\n".join([*kept, *(f"{k}={v}" for k, v in values.items())]) + "\n")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
@@ -49,6 +56,8 @@ def main() -> int:
     if not secret_path.exists():
         print(f"no such file: {secret_path}")
         return 2
+
+    from google_auth_oauthlib.flow import InstalledAppFlow
 
     flow = InstalledAppFlow.from_client_secrets_file(str(secret_path), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=False,
@@ -61,12 +70,8 @@ def main() -> int:
     client = json.loads(secret_path.read_text())
     client = client.get("installed") or client.get("web") or {}
 
-    ENV.write_text(
-        f"GOOGLE_CLIENT_ID={client['client_id']}\n"
-        f"GOOGLE_CLIENT_SECRET={client['client_secret']}\n"
-        f"GOOGLE_REFRESH_TOKEN={creds.refresh_token}\n"
-    )
-    ENV.chmod(0o600)
+    write_env(ENV, {"GOOGLE_CLIENT_ID": client["client_id"], "GOOGLE_CLIENT_SECRET": client["client_secret"],
+                    "GOOGLE_REFRESH_TOKEN": creds.refresh_token})
     print(f"\nwrote {ENV} (refresh token stored, mode 600)")
     # Every other holder gets this grant now rather than whenever someone remembers (bin/distribute).
     return subprocess.call([str(pathlib.Path(__file__).parent / "bin" / "distribute")])

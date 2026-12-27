@@ -1,9 +1,13 @@
-"""An httplib2 transport that does not reuse a connection that may have died while idle.
+"""An httplib2 transport that does not reuse a connection that may have died while idle, and never sends a write twice.
 
 httplib2 keeps one socket per host open for the life of the process. A process that calls Google a few
 times a day finds that socket dead after the machine slept or changed networks, and httplib2 leaves a
 socket whose send failed in place, so one dead socket fails two calls. gmail-mcp and gmail-watcher
 each carry this file.
+
+httplib2 also sends a request again by itself when the connection closes before an answer comes. For a read that is
+harmless. For a write the server may have acted on the first one, and a mail would go out twice, so a write gets one
+attempt on a connection of its own and its failure is the caller's to look into.
 """
 
 from __future__ import annotations
@@ -28,6 +32,17 @@ class FreshHttp(httplib2.Http):
         existing, self.connections = self.connections, {}
         for conn in existing.values():
             conn.close()
+
+    def _conn_request(self, conn, request_uri, method, body, headers):
+        if method in ("GET", "HEAD"):
+            return super()._conn_request(conn, request_uri, method, body, headers)
+        conn.close()            # an open one may be dead already, which only shows once the request is on it
+        conn.connect()          # nothing has been sent if this fails
+        conn.request(method, request_uri, body, headers)
+        response = conn.getresponse()
+        content = response.read()
+        response = httplib2.Response(response)
+        return response, httplib2._decompressContent(response, content, self.limit_kwargs)
 
     def request(self, *args, **kwargs):
         with self._lock:
