@@ -13,6 +13,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["GMAIL_MCP_TOKEN"] = "test-token"
 
+import ops_report  # noqa: E402
+
+ops_report._off = True  # a test's failures are not the service's: nothing here goes to the live responder
 import gmail_mcp  # noqa: E402
 import serve_http  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402

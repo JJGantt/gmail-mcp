@@ -15,6 +15,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import authorize  # noqa: E402
+import ops_report  # noqa: E402
+
+ops_report._off = True  # a test's failures are not the service's: nothing here goes to the live responder
 import gmail_mcp as g  # noqa: E402
 from googleapiclient.errors import HttpError  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
