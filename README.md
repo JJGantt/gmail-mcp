@@ -101,8 +101,8 @@ security assessment).
 | Tool | What it does |
 |---|---|
 | `search_email` | Gmail query syntax — `category:primary`, `is:unread`, `from:x`, `newer_than:2d` |
-| `get_email` | One message with its body text |
-| `get_email_thread` | Every message in a conversation |
+| `get_email` | One message with its body text and the name, type and size of each attached file (no tool downloads one) |
+| `get_email_thread` | Every message in a conversation, each as `get_email` gives it |
 | `list_labels` | Labels with unread and total counts |
 | `find_email_contact` | Look a person up in Google Contacts |
 | `send_email` | Send, optionally as a reply within a thread, with optional file attachments (local paths); inside a session it also watches the thread for a reply (below) |

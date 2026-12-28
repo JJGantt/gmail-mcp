@@ -133,6 +133,26 @@ class Body(unittest.TestCase):
                          "Fish & chips\ntwo x")
 
 
+class Attachments(unittest.TestCase):
+    MAIL = {"id": "x", "threadId": "t", "payload": {"mimeType": "multipart/mixed", "parts": [
+        {"mimeType": "multipart/alternative", "filename": "", "parts": [
+            {"mimeType": "text/plain", "filename": "", "body": {"size": 2, "data": "aGk="}}]},
+        {"mimeType": "application/pdf", "filename": "lease.pdf", "body": {"size": 1234, "attachmentId": "A1"}}]}}
+    PDF = [{"name": "lease.pdf", "type": "application/pdf", "bytes": 1234}]
+
+    def test_a_message_names_its_files(self):
+        with mock.patch.object(g, "_gmail", return_value=FakeGmail(original={**self.MAIL, "id": "orig"})):
+            m = g.get_email("orig")
+        self.assertEqual((m["body"], m["attachments"]), ("hi", self.PDF))
+
+    def test_a_thread_names_each_messages_files(self):
+        plain = {"id": "y", "payload": self.MAIL["payload"]["parts"][0]}
+        api = mock.MagicMock()
+        api.users().threads().get().execute.return_value = {"messages": [self.MAIL, plain]}
+        with mock.patch.object(g, "_gmail", return_value=api):
+            self.assertEqual([m["attachments"] for m in g.get_email_thread("t")], [self.PDF, []])
+
+
 class Grant(unittest.TestCase):
     def test_a_new_grant_keeps_the_rest_of_the_file(self):
         with tempfile.TemporaryDirectory() as d:

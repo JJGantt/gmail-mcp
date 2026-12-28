@@ -167,6 +167,21 @@ def _walk_body(payload: dict) -> str:
     return ""
 
 
+def _attachments(payload: dict) -> list[dict]:
+    """Every named file in a MIME part tree, images placed in the text included."""
+    found = []
+
+    def visit(part):
+        if part.get("filename"):
+            found.append({"name": part["filename"], "type": part.get("mimeType"),
+                          "bytes": part.get("body", {}).get("size")})
+        for child in part.get("parts", []) or []:
+            visit(child)
+
+    visit(payload)
+    return found
+
+
 def _headers(msg: dict) -> dict:
     return {h["name"].lower(): h["value"]
             for h in msg.get("payload", {}).get("headers", [])}
@@ -231,23 +246,25 @@ def search_email(query: str = "in:inbox", limit: int = 20) -> list[dict]:
 
 @mcp.tool()
 def get_email(message_id: str) -> dict:
-    """Read one message in full, including its body text."""
+    """Read one message in full: its body text, and the name, type and size of each file attached."""
     msg = _gmail().users().messages().get(
         userId="me", id=message_id, format="full").execute()
     data = _summary(msg)
     data["body"] = _walk_body(msg.get("payload", {}))
+    data["attachments"] = _attachments(msg.get("payload", {}))
     return data
 
 
 @mcp.tool()
 def get_email_thread(thread_id: str) -> list[dict]:
-    """Read every message in a conversation, oldest first."""
+    """Read every message in a conversation, oldest first, with each one's body text and attached files."""
     thread = _gmail().users().threads().get(
         userId="me", id=thread_id, format="full").execute()
     out = []
     for msg in thread.get("messages", []):
         data = _summary(msg)
         data["body"] = _walk_body(msg.get("payload", {}))
+        data["attachments"] = _attachments(msg.get("payload", {}))
         out.append(data)
     return out
 
