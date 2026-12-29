@@ -123,16 +123,17 @@ machine is `OPS_MACHINE`, else `fly` when `FLY_APP_NAME` is set, else `mac` or
 `pi`. Nothing may print to stdout: it is the MCP transport.
 
 Every failed tool call is logged at ERROR by `ReportingMCPServer.call_tool`, a
-refused one included: the SDK logs arguments that fail validation, an unknown
+refused one included: the SDK logs an unknown
 tool or a `ToolError` only at INFO, and a crash without its cause in the message
 (that line is filtered out so a crash is reported once). The report names the
-tool and the error, and for a validation failure only the field names, never the
+tool and the error, and for a validation failure only the field names and what was wrong with each, never the
 arguments: they are mail. A refusal by Google reaches the caller with its status and reason; any other crash reaches
 it as a bare `Error executing tool <name>`.
 
 An argument the tool does not have (`files` for `attachments`) is refused before anything runs, naming the real
-ones: the SDK would drop it and send the mail without it. The caller corrects that itself, so it is a warning,
-counted as an occurrence.
+ones: the SDK would drop it and send the mail without it. A missing or mistyped one is refused too
+(`rejected arguments: ['message_id missing']`). The caller corrects either itself, so both are warnings, counted as
+occurrences.
 
 `requirements.txt` is what the venv holds. An interpreter without `ops-report`
 still serves mail and says `not reporting` once on stderr; the Fly images that

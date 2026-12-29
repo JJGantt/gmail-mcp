@@ -72,7 +72,8 @@ SCOPES = [
 ]
 
 class ReportingMCPServer(MCPServer):
-    """MCPServer whose every failed tool call is logged at ERROR, so it reaches the ops responder.
+    """MCPServer whose every failed tool call is logged, so it reaches the ops responder: at ERROR,
+    or as a warning when only its arguments were wrong.
 
     The SDK logs a refused call (arguments that fail validation, an unknown tool, a ToolError) only at
     INFO, lets an MCPError through unlogged, and logs a crash without its cause in the message, so
@@ -100,8 +101,13 @@ class ReportingMCPServer(MCPServer):
         except Exception as e:
             refused = e.__cause__ if isinstance(e, UnexpectedToolError) else None
             if isinstance(e.__cause__, ValidationError):
-                fields = sorted({".".join(map(str, err["loc"])) for err in e.__cause__.errors()})
-                log.error("tool %s rejected arguments: %s", name, fields)
+                fields = sorted({f"{'.'.join(map(str, err['loc']))} {err['type']}" for err in e.__cause__.errors()})
+                if e.__cause__.title == f"{name}Arguments":
+                    # Missing or mistyped: nothing ran and the caller is told which, so like an unknown one it is an
+                    # occurrence. Common when a session calls a deferred tool before loading its schema.
+                    log.warning("tool %s rejected arguments: %s", name, fields)
+                else:  # raised by the tool's own work, not by the call
+                    log.error("tool %s failed validating its own data: %s", name, fields)
             elif isinstance(e, UnexpectedToolError) and e.__cause__ is not None:
                 c = e.__cause__
                 log.error("tool %s failed: %s: %s", name, type(c).__name__, c, exc_info=c)

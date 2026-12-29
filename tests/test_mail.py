@@ -19,6 +19,7 @@ import ops_report  # noqa: E402
 
 ops_report._off = True  # a test's failures are not the service's: nothing here goes to the live responder
 import gmail_mcp as g  # noqa: E402
+import pydantic  # noqa: E402
 from googleapiclient.errors import HttpError  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
@@ -186,6 +187,37 @@ class UnknownArguments(unittest.TestCase):
     def test_every_real_argument_is_known(self):
         for tool in g.mcp._tool_manager.list_tools():
             g.mcp._refuse_unknown_arguments(tool.name, dict.fromkeys(tool.fn_metadata.arg_model.model_fields))
+
+
+class WrongArguments(unittest.TestCase):
+    """A call missing an argument, or with one of the wrong type, never runs and is a warning saying which it was."""
+
+    def refused(self, arguments):
+        tool = g.mcp._tool_manager.get_tool("get_email")
+        with mock.patch.object(tool, "fn", side_effect=AssertionError("the tool ran")), \
+             self.assertLogs("gmail-mcp", "WARNING") as logs, self.assertRaises(Exception):
+            asyncio.run(g.mcp.call_tool("get_email", arguments))
+        self.assertEqual([r.levelname for r in logs.records], ["WARNING"])
+        return logs.output[0]
+
+    def test_a_missing_one(self):
+        self.assertIn("message_id missing", self.refused({}))
+
+    def test_a_mistyped_one_without_its_value(self):
+        line = self.refused({"message_id": ["private"]})
+        self.assertIn("message_id string_type", line)
+        self.assertNotIn("private", line)
+
+    def test_a_validation_failure_inside_the_tool_is_an_error(self):
+        class Row(pydantic.BaseModel):
+            n: int
+
+        tool = g.mcp._tool_manager.get_tool("get_email")
+        with mock.patch.object(tool, "fn", side_effect=lambda **_: Row(n="private")), \
+             self.assertLogs("gmail-mcp", "ERROR") as logs, self.assertRaises(Exception):
+            asyncio.run(g.mcp.call_tool("get_email", {"message_id": "x"}))
+        self.assertIn("failed validating its own data", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
 
 
 if __name__ == "__main__":
