@@ -130,6 +130,10 @@ tool and the error, and for a validation failure only the field names, never the
 arguments: they are mail. A refusal by Google reaches the caller with its status and reason; any other crash reaches
 it as a bare `Error executing tool <name>`.
 
+An argument the tool does not have (`files` for `attachments`) is refused before anything runs, naming the real
+ones: the SDK would drop it and send the mail without it. The caller corrects that itself, so it is a warning,
+counted as an occurrence.
+
 `requirements.txt` is what the venv holds. An interpreter without `ops-report`
 still serves mail and says `not reporting` once on stderr; the Fly images that
 build their own gmail venv need `ops-report` added to it to report.

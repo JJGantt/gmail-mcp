@@ -169,5 +169,24 @@ class Grant(unittest.TestCase):
             self.assertEqual(fresh.read_text(), "A=1\n")
 
 
+class UnknownArguments(unittest.TestCase):
+    """An argument a tool does not have is refused before the tool runs, never dropped."""
+
+    def test_it_is_refused_naming_the_real_ones(self):
+        tool = g.mcp._tool_manager.get_tool("send_email")
+        with mock.patch.object(tool, "fn", side_effect=AssertionError("the tool ran")), \
+             self.assertLogs("gmail-mcp", "WARNING") as logs, self.assertRaises(ToolError) as caught:
+            asyncio.run(g.mcp.call_tool("send_email", {"to": "private", "subject": "s", "body": "b", "files": ["private"]}))
+        for name in ("files", "to", "subject", "attachments"):
+            self.assertIn(name, str(caught.exception))
+        self.assertEqual([r.levelname for r in logs.records], ["WARNING"])
+        self.assertIn("files", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
+
+    def test_every_real_argument_is_known(self):
+        for tool in g.mcp._tool_manager.list_tools():
+            g.mcp._refuse_unknown_arguments(tool.name, dict.fromkeys(tool.fn_metadata.arg_model.model_fields))
+
+
 if __name__ == "__main__":
     unittest.main()
